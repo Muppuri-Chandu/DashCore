@@ -1,0 +1,14 @@
+*.o
+*.d
+*.crf
+*.axf
+*.hex
+*.map
+*.lst
+*.lnp
+*.sct
+*.dep
+*.uvopt
+*.uvgui*
+*.bak
+*.build_log.htm

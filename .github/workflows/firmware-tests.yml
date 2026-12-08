@@ -1,0 +1,9 @@
+name: Firmware software tests
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y clang gcc
+      - run: bash tests/run_tests.sh firmware

@@ -1,0 +1,22 @@
+NODE1 production C compilation PASS
+NODE2 production C compilation PASS
+NODE3 production C compilation PASS
+temperature conversion, faults, hysteresis, payload PASS
+fuel endpoints, faults, hysteresis, payload PASS
+16 warning combinations PASS
+offline recovery PASS
+stale measurement PASS
+stuck counter PASS
+startup PASS
+heartbeat PASS
+startup frame ordering PASS
+warning timeout boundary and independence PASS
+fresh warning recovery PASS
+sensor fault and recovery PASS
+both warning streams missing PASS
+NODE1 recovery tests
+PASS: normal TX, diagnostics, bus-off, holdoff, sync, recovery, timeout, repeat event
+NODE2 recovery tests
+PASS: normal TX, diagnostics, bus-off, holdoff, sync, recovery, timeout, repeat event
+NODE3 recovery tests
+PASS: normal TX, diagnostics, bus-off, holdoff, sync, recovery, timeout, repeat event
