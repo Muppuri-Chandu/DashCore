@@ -1,8 +1,12 @@
-# Hardware evidence
+# Hardware photographs and evidence notes
 
-Developer-supplied photographs, rotated/resized only. Earlier offline photo predates final acceptance. No AI-generated output images.
+[Return to project](../../README.md) · [Validation record](../../docs/validation.md)
 
-| Asset | Original upload | Rotation |
+Actual bench photographs document the three boards, sensors and selected GLCD states. The GLCD photo update corrects orientation and framing without changing displayed readings. The earlier offline photograph predates final reliability acceptance. Generated dashboard hero and state illustrations are representative visualizations, not photographic test evidence.
+
+## Original photograph provenance
+
+| Asset | Original upload | Initial archive rotation |
 |---|---|---|
 | [prototype.jpg](prototype.jpg) | `1000138606.jpg` | 0° |
 | [dashboard-normal.jpg](dashboard-normal.jpg) | `1000138607.jpg` | 0° |
@@ -16,3 +20,10 @@ Developer-supplied photographs, rotated/resized only. Earlier offline photo pred
 | [earlier-offline.jpg](earlier-offline.jpg) | `image-1796703940548.jpg` | 90° |
 | [fuel-sender.jpg](fuel-sender.jpg) | `image-1796786463812.jpg` | 0° |
 | [lm35.jpg](lm35.jpg) | `image-1796787806028.jpg` | 0° |
+
+
+Rotation values describe the initial archive, not the later corrected image files.
+
+## Interpretation
+
+Normal photos show displayed temperature and fuel readings; the sensor-fault photo shows unavailable temperature while fuel remains visible; the offline photo shows unavailable fuel while temperature remains visible. These are selected observations, not calibrated accuracy measurements or proof of automatic recovery timing. Final acceptance is developer-confirmed. Keep generated illustrations separate in interpretation from actual hardware photographs.
