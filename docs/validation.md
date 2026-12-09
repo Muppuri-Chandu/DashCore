@@ -28,8 +28,8 @@ Run the recovery harness separately for all three drivers:
 
 ```bash
 for node in NODE1 NODE2 NODE3; do
-  gcc -I"firmware/$node" -Itests tests/test_recovery.c \
-    "firmware/$node/can.c" -o "/tmp/dashcore-recovery-$node"
+  gcc -I"DashCore_Firmware/$node" -Itests tests/test_recovery.c \
+    "DashCore_Firmware/$node/can.c" -o "/tmp/dashcore-recovery-$node"
   "/tmp/dashcore-recovery-$node"
 done
 ```

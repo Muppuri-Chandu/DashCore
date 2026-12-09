@@ -338,7 +338,7 @@ Controller recovery is not proof of successful frame delivery; fresh messages an
 DashCore/
 ├── README.md
 ├── CHANGELOG.md
-├── firmware/
+├── DashCore_Firmware/
 │   ├── NODE1/                 # Temperature firmware
 │   ├── NODE2/                 # Fuel firmware
 │   └── NODE3/                 # Dashboard firmware
@@ -356,9 +356,9 @@ DashCore/
 Keil µVision4 with ARM compiler and LPC2129 device support, three compatible boards, suitable power supplies and transceivers, GLCD, sensors, LEDs and ISP programming interface.
 
 1. Open the production projects separately:
-   - [`Node1_temp.uvproj`](../firmware/NODE1/Node1_temp.uvproj)
-   - [`Node2_Fuel.uvproj`](../firmware/NODE2/Node2_Fuel.uvproj)
-   - [`Node3_Dashboard.uvproj`](../firmware/NODE3/Node3_Dashboard.uvproj)
+   - [`Node1_temp.uvproj`](../DashCore_Firmware/NODE1/Node1_temp.uvproj)
+   - [`Node2_Fuel.uvproj`](../DashCore_Firmware/NODE2/Node2_Fuel.uvproj)
+   - [`Node3_Dashboard.uvproj`](../DashCore_Firmware/NODE3/Node3_Dashboard.uvproj)
 2. Select the LPC2129 production target and verify the 12 MHz oscillator configuration. Rebuild each project and enable HEX output if needed.
 3. Program each corresponding board using Flash Magic or the supported ISP interface. Select the actual serial port and LPC2129 device, and follow the board's ISP/reset procedure.
 4. With power removed, connect the sensors, GLCD, LED bank and correctly terminated CAN network. Verify supply voltages and pin mapping before powering up.
@@ -394,8 +394,8 @@ Run the recovery harness separately for all three drivers:
 
 ```bash
 for node in NODE1 NODE2 NODE3; do
-  gcc -I"firmware/$node" -Itests tests/test_recovery.c \
-    "firmware/$node/can.c" -o "/tmp/dashcore-recovery-$node"
+  gcc -I"DashCore_Firmware/$node" -Itests tests/test_recovery.c \
+    "DashCore_Firmware/$node/can.c" -o "/tmp/dashcore-recovery-$node"
   "/tmp/dashcore-recovery-$node"
 done
 ```
