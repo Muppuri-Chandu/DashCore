@@ -1,461 +1,546 @@
 <div align="center">
 
-<img src="assets/diagrams/banner.svg" alt="DashCore — Sense, Communicate, Visualize" width="100%">
+<img src="assets/diagrams/banner.svg" width="100%" alt="DashCore banner">
 
-# DashCore
+# DASHCORE
 
-**CAN-Based Digital Instrument Cluster**
+### CAN-Based Digital Instrument Cluster
 
-A distributed, fault-aware instrument cluster built on three ARM7 microcontrollers and a shared CAN network.
+**Distributed sensing · Bare-metal firmware · Fault-aware instrumentation**
 
-![MCU](https://img.shields.io/badge/MCU-LPC2129-1679ad?style=flat-square) ![Language](https://img.shields.io/badge/Language-Embedded%20C-1679ad?style=flat-square) ![Protocol](https://img.shields.io/badge/Protocol-CAN%202.0A-1679ad?style=flat-square) ![Bus](https://img.shields.io/badge/Bus-125%20kbps-1679ad?style=flat-square) ![Architecture](https://img.shields.io/badge/Architecture-3%20nodes-1679ad?style=flat-square) ![Display](https://img.shields.io/badge/Display-128x64%20GLCD-1679ad?style=flat-square)
+![Embedded C](https://img.shields.io/badge/Language-Embedded%20C-00599C?style=flat-square)
+![ARM7](https://img.shields.io/badge/MCU-LPC2129%20ARM7TDMI-334155?style=flat-square)
+![CAN](https://img.shields.io/badge/CAN-125%20kbps-00796B?style=flat-square)
+![Keil](https://img.shields.io/badge/IDE-Keil%20%C2%B5Vision4-3949AB?style=flat-square)
+![GLCD](https://img.shields.io/badge/Display-128%C3%9764-475569?style=flat-square)
+![Validation](https://img.shields.io/badge/Software%20tests-Passed-16803C?style=flat-square)
 
-[Overview](#overview) · [Architecture](#system-architecture) · [Features](#key-features) · [Hardware](#hardware) · [Node 1](#node-1--temperature-ecu) · [Node 2](#node-2--fuel-ecu) · [Node 3](#node-3--dashboard-ecu) · [Firmware](#firmware) · [Repository](#repository-layout) · [Validation](#validation) · [Build](#build-and-run)
+**Hardware milestone: 9 December 2026 — completed, developer-confirmed.**
+
+A three-node embedded instrument cluster that acquires temperature and fuel level, exchanges structured CAN messages, and presents live measurements and independently supervised warnings on a graphical dashboard.
+
+[Architecture](#system-architecture) · [CAN protocol](#can-communication-protocol) · [Hardware](#hardware-implementation) · [Build](#build-and-run) · [Validation](#verification-and-validation)
+
+<img src="assets/evidence/dashboard-normal.jpg" width="720" alt="DashCore physical GLCD displaying normal temperature and fuel readings">
+
+*Physical dashboard during integrated prototype testing.*
 
 </div>
 
-## Overview
+## Project overview
 
-DashCore separates sensor acquisition from visualization: dedicated temperature and fuel ECUs publish CAN messages, while a dashboard ECU validates data, monitors communication health and renders live instrumentation. Built from register-level drivers upward, it demonstrates distributed embedded design without an RTOS.
+DashCore models the distributed architecture of an automotive instrument cluster using three independent LPC2129 microcontrollers. Instead of connecting every sensor to one controller, dedicated acquisition nodes process their own measurements and publish them over a shared Controller Area Network (CAN). A third node acts as the instrument cluster, combining numerical readings, graphical indicators, communication health and warning outputs.
 
-<img src="assets/previews/prototype-concept.jpg" width="100%" alt="Illustrative three-board DashCore prototype concept">
+The engineering objective is not simply to display sensor values: it is to ensure that unavailable or invalid information is distinguishable from a legitimate measurement, that faults in one sensing node do not unnecessarily suppress the other, and that communication recovery does not require a full MCU reset.
 
-*AI-generated prototype concept, not a wiring reference or a hardware test photograph. LED illumination and board details in this render are illustrative; the firmware behavior is represented in the state diagrams below.*
+> Educational bench prototype, not an automotive-qualified or safety-critical instrument. Temperature and fuel level are demonstrated using laboratory sensors, not a running vehicle or live fuel.
+
+## Key capabilities
+
+| Domain | Implementation |
+|---|---|
+| Distributed architecture | Three independent firmware projects on ARM7TDMI controllers |
+| Sensor acquisition | 10-bit ADC, ten-sample averaging, integer temperature conversion |
+| Fuel processing | Calibrated resistive sender, fixed-point low-pass filter, saturation and fault checks |
+| Communication | Classical CAN, 11-bit identifiers, 125 kbps, periodic and event-driven frames |
+| Fault supervision | Heartbeat, rolling counter, measurement and warning freshness monitoring |
+| Recovery | Bus-off detection, timed holdoff, hardware synchronization and bounded TX waits |
+| Graphics | 1 KiB framebuffer, pixel primitives, bitmap icons, dirty-page column ranges |
+| Alerts | Eight active-low LEDs, dependent per-node warnings, independent cross-node warnings |
+| Verification | Keil builds, Proteus experiments, physical prototype and automated C regression tests |
 
 ## System architecture
 
-<img src="assets/diagrams/architecture.svg" width="100%" alt="Three LPC2129 nodes sharing a 125 kbps CAN bus">
+```mermaid
+flowchart LR
+    T[LM35 temperature sensor] --> A[Node 1: Temperature]
+    F[Resistive float sender] --> B[Node 2: Fuel]
+    A <--> BUS[Shared CAN1 bus / 125 kbps]
+    B <--> BUS
+    BUS <--> C[Node 3: Dashboard]
+    C --> G[128 x 64 GLCD]
+    C --> L[Eight warning and status LEDs]
+```
 
-## Key features
+| Node | Responsibility | Transmitted information |
+|---|---|---|
+| Node 1 | Acquire, validate and convert LM35 output; evaluate overheat hysteresis | Temperature, overheat warning, heartbeat |
+| Node 2 | Acquire and filter sender voltage; map calibrated ADC counts to fuel percentage | Fuel level, low-fuel warning, heartbeat |
+| Node 3 | Decode messages, supervise freshness, render dashboard and drive alerts | Dashboard heartbeat |
 
-<table>
-<tr><td width="50%"><b>Distributed CAN network</b><br>Three independent ARM7 nodes; seven standard frame identifiers.</td><td width="50%"><b>Fault supervision</b><br>Heartbeat, rolling counter, measurement and warning freshness.</td></tr>
-<tr><td><b>Custom graphics engine</b><br>1 KiB framebuffer, bitmap icons and dirty-region updates.</td><td><b>Independent alerts</b><br>Eight active-low LEDs with per-node warning dependencies.</td></tr>
-<tr><td><b>Signal processing</b><br>ADC averaging, fixed-point fuel filtering and hysteresis.</td><td><b>Controlled CAN recovery</b><br>Bus-off diagnostics, timed holdoff and bounded TX waits.</td></tr>
-</table>
+<img src="assets/evidence/prototype.jpg" width="720" alt="Three LPC2129 boards interconnected during DashCore hardware testing">
 
-## Dashboard experience
+*Integrated three-board laboratory prototype.*
 
-<img src="assets/diagrams/dashboard-states.svg" width="100%" alt="Illustrative normal, concurrent warning, sensor fault and offline dashboard states">
+<img src="assets/diagrams/architecture.svg" width="100%" alt="Three-node architecture">
 
-The dashboard never treats an unavailable measurement as zero. Warnings from healthy nodes remain independent; offline or invalid sources suppress their own physical warnings. The GLCD alternates high-temperature and low-fuel messages when both are active.
-
-## Hardware
-
-<img src="assets/diagrams/can-wiring.svg" width="100%" alt="CANH and CANL network with two end terminations and common ground">
+## Hardware implementation
 
 | Component | Configuration |
 |---|---|
-| Controller | 3 × Vector LPC2129 CAN Node boards |
-| Clock | 12 MHz crystal; 60 MHz CCLK; 15 MHz PCLK |
-| Sensors | LM35 and dry resistive float-arm sender |
+| MCU | NXP LPC2129, ARM7TDMI-S, three boards |
+| Oscillator / CPU / peripheral clock | 12 MHz / 60 MHz / 15 MHz |
+| ADC | 10-bit, channel 1, nominal 3.3 V reference |
+| CAN | CAN1 with board-level transceivers |
+| Temperature sensor | LM35, nominal 10 mV/°C |
+| Fuel sensor | Two-wire resistive float-arm sender, dry bench setup |
 | Display | KS0108-compatible 128 × 64 monochrome GLCD |
-| Alerts | 8 active-low LEDs; no buzzer |
+| Alert panel | Eight active-low LEDs with suitable current limiting |
+| Development | Keil µVision4, Embedded C, Proteus, Flash Magic ISP |
 
-<details>
-<summary><b>GPIO header reference and final pin mapping</b></summary>
+### Circuit block diagram
 
-<img src="assets/diagrams/gpio-reference.svg" width="100%" alt="Vector LPC2129 board header reference">
+![Functional circuit block diagram](assets/diagrams/circuit-block.svg)
 
-| Signal | GPIO |
-|---|---|
-| ADC CH1 (Nodes 1 and 2) | P0.28 |
-| CAN1 receive | P0.25; dedicated TD1 transmit |
-| GLCD D0–D7 | P0.0, P0.1, P0.2, P0.8, P0.4, P0.5, P0.6, P0.7 |
-| GLCD RS / EN | P0.11 / P0.15 |
-| GLCD RW / CS1 / CS2 | P1.21 / P1.16 / P1.17 |
-| LEDs 1–8 | P0.16–P0.23 |
+The diagram shows logical interfaces and supply domains. It does not establish exact divider resistance, regulator part numbers or electrical measurements.
 
-Verify actual board labels, chip-select wiring, voltage compatibility and termination before connecting. [Hardware setup →](docs/hardware.md)
+### Clock configuration
 
-</details>
+![Clock configuration](assets/diagrams/clock-configuration.svg)
 
-## Node 1 — Temperature ECU
+All three archived startup files set PLLCFG to `0x24`, MAMCR to `2`, MAMTIM to `4`; VPBDIV setup is disabled and the reset divide-by-four setting is used. The PLL internal oscillator frequency is `2 × P × CCLK = 240 MHz`. Timer0 uses a prescaler of 14999 for a nominal millisecond tick.
 
-**Sense → validate → convert → warn → transmit.** Node 1 owns the LM35 acquisition and overheat hysteresis. It publishes measurements and health even when the sensor is invalid (provided CAN is available).
+### CAN physical network
 
-<img src="assets/diagrams/node1-wiring.svg" alt="Node 1 LM35 and CAN connections" width="100%">
+```text
+ 120 Ω                                                    120 Ω
+   │                                                        │
+   ├────────────── CANH ────────────────────────────────────┤
+   │        │                 │                  │          │
+   │     Node 1            Node 2             Node 3        │
+   │        │                 │                  │          │
+   ├────────────── CANL ────────────────────────────────────┤
+            └──────────── Common ground ─────────┘
+```
 
-### Node 1 pin connections
+Use two 120 Ω terminations at the physical bus ends, not one at every node. With power removed, a correctly terminated network typically measures approximately 60 Ω across CANH and CANL. Check existing board termination jumpers before adding resistors. Use a common ground and suitable transceivers; never connect CANH/CANL directly to MCU logic pins.
 
-| LM35 / interface | LPC2129 board connection | Purpose |
-|---|---|---|
-| VS | Regulated 5 V, subject to LM35 variant | Sensor supply |
-| VOUT | P0.28 / AIN1 (CH1, function 1) | Analog temperature |
-| GND | GND | Common reference |
-| CAN RX | P0.25 / RD1 (function 1) | CAN1 receive |
-| CAN TX | Dedicated TD1 | CAN1 transmit |
-| Transceiver H / L | Shared CANH / CANL | Differential bus |
+![CAN wiring](assets/diagrams/can-wiring.svg)
 
-For the common TO-92 LM35, verify the exact package pinout before wiring. Never connect the 5 V supply directly to AIN1. Keep analog voltage within the MCU's permitted input range.
+### GPIO mapping
 
-### Node 1 working principle
+Node 1 and Node 2 use P0.28 (ADC CH1). All three nodes use CAN1 RD1 on P0.25 and the dedicated TD1 pin.
 
-| Stage | Implementation |
-|---|---|
-| Acquisition | 10 samples, 10-bit ADC, 3 MHz ADC clock |
-| Validation | Reject zero, saturation (1023), timeout and converted values outside 0–150 °C |
-| Conversion | LM35 sensitivity 10 mV/°C; nominal reference 3300 mV |
-| Warning | Set above 80 °C; clear below 78 °C; retain within band and during invalid input |
-| Transmission | Measurement `0x200`, warning `0x100`, heartbeat `0x700`, all every 1000 ms |
-
-`temperature_x10 = round(sum_of_10_samples × 3300 / (10 × 1023))`
-
-Example: 855 mV corresponds nominally to 85.5 °C; the encoded example is `57 03 01`. ADC quantization affects actual readings. Invalid temperature is `-32768`, validity `02`. The dashboard suppresses the retained warning when the measurement is unusable.
-
-### Node 1 firmware flowchart
-
-<img src="assets/diagrams/node1-flow.svg" alt="Node 1 actual periodic application flow" width="100%">
-
-Source: [main.c](firmware/NODE1/main.c) · [lm35.c](firmware/NODE1/lm35.c) · [adc.c](firmware/NODE1/adc.c) · [node1.c](firmware/NODE1/node1.c)
-
-## Node 2 — Fuel ECU
-
-**Sense → filter → calibrate → warn → transmit.** The dry float-arm sender changes resistance with position. A voltage divider converts resistance to an ADC-compatible voltage.
-
-<img src="assets/diagrams/node2-wiring.svg" alt="Illustrative current-limited fuel sender divider and Node 2 connections" width="100%">
-
-*Proposed divider topology, not an as-built schematic. Actual sender resistance, fixed resistor value and direction must be verified. Do not connect the sender directly across a supply.*
-
-### Node 2 pin connections
-
-| Interface | LPC2129 board connection | Purpose |
-|---|---|---|
-| Divider supply | Regulated 3.3 V | Current-limited excitation |
-| Divider junction | P0.28 / AIN1 (CH1, function 1) | Fuel analog input |
-| Sender return | GND | Common reference |
-| CAN RX | P0.25 / RD1 (function 1) | CAN1 receive |
-| CAN TX | Dedicated TD1 | CAN1 transmit |
-| Transceiver H / L | Shared CANH / CANL | Differential bus |
-
-For the illustrated topology, `Vadc = 3.3 × Rsender / (Rfixed + Rsender)`. Select the fixed resistor from measured sender limits and allowable current; verify ADC source impedance and voltage. If resistance decreases as the float rises, reverse calibration or divider orientation as appropriate. Firmware currently assumes increasing ADC with fuel level.
-
-### Node 2 working principle
-
-| Stage | Implementation |
-|---|---|
-| Acquisition | 10 ADC samples every 500 ms |
-| Validation | Every sample must be 80–920 inclusive; invalid input resets filter initialization |
-| Filtering | Fixed-point scale 256; first valid sample initializes filter; subsequent updates use 1/4 correction |
-| Calibration | Empty ADC 100; full ADC 900; clamp to 0–100% |
-| Warning | Set below 15%; clear above 18%; retain within band or during sensor fault |
-| Transmission | `0x210` every 500 ms; `0x110` on change or every 1000 ms; `0x701` every 1000 ms |
-
-`filtered += (current - filtered) / 4` (integer arithmetic, values scaled by 256).
-
-`fuel_percent = clamp(100 × (filtered_ADC - 100) / 800, 0, 100)`
-
-| Settled ADC | 100 | 300 | 500 | 700 | 900 |
-|---|---:|---:|---:|---:|---:|
-| Fuel | 0% | 25% | 50% | 75% | 100% |
-
-These are configured calibration points, not measured sender results. Invalid payload is `FF 02`; a valid 12% example is `0C 01`.
-
-### Node 2 firmware flowchart
-
-<img src="assets/diagrams/node2-flow.svg" alt="Node 2 independent sampling warning and heartbeat schedules" width="100%">
-
-Source: [main.c](firmware/NODE2/main.c) · [fuel.c](firmware/NODE2/fuel.c) · [fuel_defines.h](firmware/NODE2/fuel_defines.h) · [node2.c](firmware/NODE2/node2.c)
-
-## Node 3 — Dashboard ECU
-
-**Receive → decode → supervise → visualize → alert.** Node 3 owns the display and independent warning outputs. It never substitutes zero for missing measurements.
-
-<img src="assets/diagrams/node3-wiring.svg" alt="Node 3 display LED and CAN interfaces" width="100%">
-
-### Node 3 pin connections
-
-| GLCD signal | GPIO | GLCD signal | GPIO |
+| GLCD signal | Node 3 GPIO | GLCD signal | Node 3 GPIO |
 |---|---|---|---|
 | D0 | P0.0 | D4 | P0.4 |
 | D1 | P0.1 | D5 | P0.5 |
 | D2 | P0.2 | D6 | P0.6 |
 | D3 | P0.8 | D7 | P0.7 |
 | RS | P0.11 | EN | P0.15 |
-| RW | P1.21 | CS1 (firmware) | P1.16 |
-| CS2 (firmware) | P1.17 | EN1 | Disabled |
+| CS1 | P1.16 | CS2 | P1.17 |
+| RW | P1.21 | Optional EN1 | Disabled |
 
-D3 bypasses P0.3; data mask `0x1F7`. Chip selects are active high. Firmware CS1 selects the left controller and CS2 the right; physical module labels may require swapping the leads. Confirm orientation using a left/right test. RW is driven low for writes; avoid 5 V readback. Connect module supply, GND, reset, contrast and backlight according to its exact datasheet. Verify 3.3 V logic compatibility and disconnect conflicting UART connections.
+Chip selects are active high in the final source. P0.3 is intentionally unused; D3 was remapped to P0.8. The driver packs this non-contiguous bus using `0x000001F7`, while the LED bank uses `0x00FF0000`. The masks do not overlap. Disconnect conflicting UART/peripheral connections when these pins are used as GPIO.
 
-| LED | GPIO | Function |
-|---|---|---|
-| 1 | P0.16 | High temperature |
-| 2 | P0.17 | Low fuel |
-| 3 | P0.18 | Node 1 offline |
-| 4 | P0.19 | Node 2 offline |
-| 5 | P0.20 | LM35 fault |
-| 6 | P0.21 | Fuel sensor fault |
-| 7 | P0.22 | Communication fault |
-| 8 | P0.23 | Alive (500 ms half-period) |
+Confirm the actual GLCD module's pinout, contrast circuit, reset polarity and logic thresholds. The driver uses writes only; do not expose MCU pins to incompatible readback voltage. Supply the LM35 according to its exact variant and keep ADC input within its allowed range. Use a current-limited divider for the resistive sender; never wire an unverified sender directly across a supply.
 
-All LEDs are active low. Use current limiting and verify board jumper routing. CAN1 uses RD1 P0.25 and dedicated TD1; connect the transceiver to the shared bus. No buzzer is used.
+### Complete pin allocation
 
-### Node 3 firmware flowchart
+| Node | Pin | Function | Direction | Connection / notes |
+|---|---|---|---|---|
+| N1 | P0.28 | ADC CH1 | Analog in | LM35 output |
+| N2 | P0.28 | ADC CH1 | Analog in | Sender divider output |
+| All | P0.25 | RD1 | In | CAN transceiver RX |
+| All | Dedicated TD1 | CAN TX | Out | CAN transceiver TX input |
+| N3 | P0.0 | GLCD D0 | Out | Data bit 0 |
+| N3 | P0.1 | GLCD D1 | Out | Data bit 1 |
+| N3 | P0.2 | GLCD D2 | Out | Data bit 2 |
+| N3 | P0.8 | GLCD D3 | Out | Data bit 3 |
+| N3 | P0.4 | GLCD D4 | Out | Data bit 4 |
+| N3 | P0.5 | GLCD D5 | Out | Data bit 5 |
+| N3 | P0.6 | GLCD D6 | Out | Data bit 6 |
+| N3 | P0.7 | GLCD D7 | Out | Data bit 7 |
+| N3 | P0.11 | RS | Out | Command/data select |
+| N3 | P0.15 | EN | Out | Enable pulse |
+| N3 | P1.21 | RW | Out | Write-only operation |
+| N3 | P1.16 | CS1 | Out | Active high, archived mapping |
+| N3 | P1.17 | CS2 | Out | Active high, archived mapping |
+| N3 | P0.16 | LED 1 | Out | High temperature, active low |
+| N3 | P0.17 | LED 2 | Out | Low fuel, active low |
+| N3 | P0.18 | LED 3 | Out | N1 offline, active low |
+| N3 | P0.19 | LED 4 | Out | N2 offline, active low |
+| N3 | P0.20 | LED 5 | Out | LM35 fault, active low |
+| N3 | P0.21 | LED 6 | Out | Fuel fault, active low |
+| N3 | P0.22 | LED 7 | Out | Communication fault, active low |
+| N3 | P0.23 | LED 8 | Out | Alive, active low |
 
-<img src="assets/diagrams/node3-flow.svg" alt="Node 3 polling application and timed tasks" width="100%">
+![GPIO header reference](assets/diagrams/gpio-reference.svg)
 
-The receiver processes up to eight attempts per loop, checks identifiers, DLC and payload validity, and timestamps accepted streams. Supervision runs before alerts and rendering. Timer0 provides a 1 ms timebase; heartbeat and display tasks run at 1000 ms and 200 ms respectively.
+## Firmware architecture
 
-### Graphics engine
+![Firmware layers](assets/diagrams/firmware.svg)
 
-<img src="assets/diagrams/graphics-pipeline.svg" alt="Framebuffer and dirty-region rendering pipeline" width="100%">
+```mermaid
+flowchart TB
+    APP[Application main loops] --> LOGIC[Sensor processing / message encoding / supervision]
+    APP --> UI[Dashboard and alert logic]
+    LOGIC --> DRV[ADC / CAN / Timer0]
+    UI --> GRAPH[Graphics / font / icons]
+    GRAPH --> GLCD[GLCD driver]
+    DRV --> HW[LPC2129 registers and GPIO]
+    GLCD --> HW
+    UI --> HW
+```
 
-The 128 × 64 monochrome display is represented by eight pages of 128 bytes (1024 bytes). Pixel coordinates select page `y / 8`, column `x`, and bit `y % 8`. Drawing primitives build text, icons, rectangles and bars in RAM. Dirty start/end columns per page limit display writes; the driver selects the next controller at column 64. The dashboard caches displayed values and redraws changed regions.
+Each node is an independent bare-metal project. Hardware-specific operations are separated from application algorithms through modular C drivers and configuration headers. A free-running Timer0 provides millisecond scheduling without an RTOS or application interrupt handlers. The dashboard limits CAN reception to eight attempts per loop to avoid monopolizing foreground processing.
 
-| Display region | Content |
+| Module | Responsibility |
 |---|---|
-| y=0–15 | Title and CAN/node status |
-| y=17–34 | Temperature, icon and threshold bar |
-| y=37–54 | Fuel, icon and threshold bar |
-| y=56–63 | Prioritized warning line |
+| `PinFunSet.c`, `defines.h`, `types.h` | Pin multiplexing, bit operations and common types |
+| `Startup.s`, `clock.h` | Startup and clock configuration |
+| `adc.c`, `timer.c`, `delay.c` | Acquisition, timebase and peripheral delays |
+| `can.c`, `can_defines.h` | Frame transfer, diagnostics, timeout and recovery |
+| `lm35.c`, `fuel.c` | Measurement conversion and hysteresis |
+| `node1.c`, `node2.c` | Sensor-node CAN payload construction |
+| `node3.c` | Message decoding and fault supervision |
+| `glcd.c`, `glcd_graphics.c` | Display bus and framebuffer drawing |
+| `font.c`, `glcd_icons.c`, `dashboard.c` | Text, icons and dashboard composition |
+| `alert.c` | Active-low warning and alive outputs |
 
-Source: [main.c](firmware/NODE3/main.c) · [node3.c](firmware/NODE3/node3.c) · [dashboard.c](firmware/NODE3/dashboard.c) · [glcd_graphics.c](firmware/NODE3/glcd_graphics.c) · [alert.c](firmware/NODE3/alert.c)
+### Scheduling
 
-## Firmware
+| Task | Nominal interval |
+|---|---:|
+| Temperature acquisition / publication | 1000 ms |
+| Fuel acquisition / publication | 500 ms |
+| Warning publication | On change and 1000 ms refresh |
+| Heartbeat (each node) | 1000 ms |
+| Dashboard refresh | 200 ms |
+| Alive LED toggle | 500 ms |
+| Alternating physical warning text | 1000 ms |
+| Startup grace | 3000 ms |
+| Heartbeat, measurement, counter and warning expiry | Age > 3000 ms |
 
-<img src="assets/diagrams/firmware.svg" width="100%" alt="Dashboard driver, decoder, supervision and output pipeline">
+These are configured scheduling intervals, not measured worst-case execution times. CAN transmission is bounded but synchronous; the foreground loop is not a hard-real-time scheduler.
 
-| Temperature | Fuel | Dashboard | Heartbeats |
-|:---:|:---:|:---:|:---:|
-| 1 s | 500 ms | 200 ms | 1 s |
+## Sensor processing
 
-Configured periods, not measured latency. Timeout: greater than 3 s; startup grace: 3 s.
+![Sensor processing](assets/diagrams/sensor-processing.svg)
 
-### CAN message map
+<table><tr><td width="50%"><img src="assets/evidence/lm35.jpg" width="100%" alt="Actual LM35 sensor"></td><td width="50%"><img src="assets/evidence/fuel-sender.jpg" width="100%" alt="Actual float sender"></td></tr><tr><td>LM35 used during development</td><td>Physical fuel sender</td></tr></table>
 
-| Identifier | Message | DLC |
-|---|---|---:|
-| `0x100` | Overheat warning | 1 |
-| `0x110` | Low-fuel warning | 1 |
-| `0x200` | Temperature × 10 + validity | 3 |
-| `0x210` | Fuel percentage + validity | 2 |
-| `0x700` / `0x701` / `0x702` | Node heartbeats | 2 each |
+### Node 1 — Temperature
 
-Validity byte: bit 0 valid, bit 1 sensor fault. Heartbeat byte 0: bit 0 operational, bit 1 sensor fault (sensor nodes), bit 2 CAN error; byte 1 rolling counter modulo 256. Warning byte: 0 clear, 1 active. Standard 11-bit data frames; lower identifier wins arbitration when frames contend. Temperature is signed little-endian.
+The LM35 output is digitized using ten ADC samples. Zero, saturation and ADC timeout values are rejected. With nominal reference voltage 3300 mV and 10-bit maximum code 1023:
 
-CAN timing: 15 MHz PCLK / (10 × 12 time quanta) = 125 kbps; nominal sample point 75%. Timer-based TX waits are bounded at 20 ms per wait with a fallback polling limit.
+```text
+V_mV = ADC_average × 3300 / 1023
+Temperature_°C = V_mV / 10
+Temperature_x10 = round(V_mV)
+```
 
-Example: `0x200 [57 03 01]` = 85.5 °C, valid. `0x210 [0C 01]` = 12%, valid. [Full protocol →](docs/can_protocol.md)
+The implementation uses integer arithmetic with rounding on the accumulated samples. Temperature is represented as a signed 16-bit value in tenths of a degree; the accepted application range is 0–150.0 °C, with `-32768` reserved for invalid data. Display resolution of 0.1 °C does not imply 0.1 °C measurement accuracy.
 
-### Warning management
+### Node 2 — Fuel
 
-<img src="assets/diagrams/warning-dependencies.svg" alt="Per-node warning dependency logic" width="100%">
+The sender voltage is sampled ten times, validated and averaged. A fixed-point filter smooths changes without floating-point arithmetic:
 
-| LED | Function | LED | Function |
+```text
+X = sum(ADC samples) × 256 / 10
+F = F + (X - F) / 4
+Fuel_% = clamp(100 × (F - Empty × 256) / ((Full - Empty) × 256), 0, 100)
+```
+
+The first valid sample initializes the filter; invalid input resets filter initialization. The archived source defaults are empty = 100, full = 900 and valid ADC range = 80–920. A hardware calibration screenshot showed full = 500 during tuning; the final flashed endpoint values were not supplied numerically. The developer confirms successful final calibration. The archive is deliberately not changed to guessed constants. These are firmware calibration constants, not universal sender characteristics. Recalibrate for a different divider or sender. The linear mapping estimates float position; actual tank volume may require a nonlinear calibration curve.
+
+### Warning hysteresis
+
+| Warning | Activate | Clear | Between thresholds |
 |---|---|---|---|
-| 1 | High temperature | 5 | LM35 fault |
-| 2 | Low fuel | 6 | Fuel sensor fault |
-| 3 | Node 1 offline | 7 | Communication fault |
-| 4 | Node 2 offline | 8 | Dashboard alive |
+| Overheat | > 80.0 °C | < 78.0 °C | Retain previous state |
+| Low fuel | < 15% | > 18% | Retain previous state |
 
-Per node: **offline → sensor fault → valid physical warning → normal**, subject to freshness and operational status. Communication fault and alive are separate outputs. Overheat activates above 80 °C and clears below 78 °C; low fuel activates below 15% and clears above 18%.
+Hysteresis prevents repeated toggling near thresholds. The dashboard independently suppresses warnings when their source data becomes unavailable.
 
-<img src="assets/diagrams/recovery.svg" width="100%" alt="CAN bus-off recovery state sequence">
+## CAN communication protocol
 
-Supervision tracks heartbeat, measurement, rolling-counter and warning freshness separately. After the 3 s startup grace, expired streams (age greater than 3000 ms) are flagged. Warning expiry suppresses the physical alert while preserving a valid numerical reading. Offline, sensor fault and stale data invalidate affected warning information; recovery requires usable data and a fresh warning. CAN recovery waits 100 ms after bus-off, releases reset mode and waits for hardware synchronization. Persistent faults may prevent recovery indefinitely without blocking the main loop. A controller recovery count is not proof of peer communication.
+DashCore uses Classical CAN standard data frames, not CAN FD or a standardized automotive diagnostic protocol. The application defines its own identifiers and payloads.
 
-[Fault management →](docs/fault_management.md) · [Detailed engineering reference →](docs/engineering-reference.md)
+### Bit timing
 
-## Validation
+![CAN bit timing](assets/diagrams/can-bit-timing.svg)
 
-| Verification | Status |
+| Parameter | Value |
+|---|---:|
+| PCLK | 15 MHz |
+| Prescaler | 10 (BRP field = 9) |
+| Synchronization segment | 1 TQ |
+| TSEG1 / TSEG2 | 8 / 3 TQ |
+| SJW | 1 TQ |
+| Total bit time | 12 TQ |
+| Sample point | 75% |
+| C1BTR | `0x00270009` |
+| Bit rate | 125,000 bit/s |
+
+`Bit rate = 15,000,000 / (10 × 12)`
+
+### Message dictionary
+
+| CAN ID | Source | DLC | Byte layout | Nominal period |
+|---|---|---:|---|---|
+| `0x100` | N1 | 1 | Overheat: 0/1 | Change + 1 s |
+| `0x110` | N2 | 1 | Low fuel: 0/1 | Change + 1 s |
+| `0x200` | N1 | 3 | Temperature LSB, MSB, validity | 1 s |
+| `0x210` | N2 | 2 | Fuel %, validity | 500 ms |
+| `0x700` | N1 | 2 | Status, counter | 1 s |
+| `0x701` | N2 | 2 | Status, counter | 1 s |
+| `0x702` | N3 | 2 | Status, counter | 1 s |
+
+Temperature uses signed little-endian encoding. Measurement validity is `0x01` for valid or `0x02` for sensor fault. Heartbeat bit 0 indicates operational state, bit 1 sensor fault, bit 2 CAN error; remaining bits are reserved. The rolling counter wraps modulo 256.
+
+| Illustrative frame | Payload (hex) | Interpretation |
+|---|---|---|
+| `0x200` | `57 03 01` | 855 / 10 = 85.5 °C, valid |
+| `0x210` | `0C 01` | 12%, valid |
+| `0x100` | `01` | Overheat active |
+| `0x110` | `01` | Low fuel active |
+| `0x701` | `01 2A` | Operational, counter 42 |
+
+These examples illustrate encoding, not a captured bus trace. Warning identifiers are lower than measurement and heartbeat identifiers, giving warnings higher arbitration priority when frames contend simultaneously. Normal periodic traffic is eight frames per second, excluding event-driven changes and retransmissions.
+
+## Dashboard graphics engine
+
+![Illustrative dashboard state design](assets/diagrams/dashboard-states.svg)
+
+The diagram is a design illustration; actual outputs are shown in the hardware gallery below.
+
+The 128 × 64 display contains 8192 monochrome pixels, organized into eight pages of eight vertical pixels. The framebuffer uses 1024 bytes. Drawing operations modify memory first, and dirty start/end columns track the affected range on each page. The update routine writes only changed ranges, handling the controller boundary at column 64. Dashboard caches avoid redrawing unchanged regions.
+
+```text
+┌──────────────────────────────┐
+│           DASHCORE           │  y = 0–7
+│ CAN:OK   N1:OK   N2:OK       │  y = 8–15
+│ TEMP: 31.5 °C                │
+│ [███████──────────────]      │  temperature region
+│ FUEL: 32%                    │
+│ [██████───────────────]      │  fuel region
+│           NORMAL             │  y = 56–63
+└──────────────────────────────┘
+```
+
+The diagram is a schematic representation, not a pixel-exact screenshot. The graphics layer supports pixels, horizontal/vertical lines, rectangles, filled bars, bitmap icons, text and inversion. Temperature and fuel bars include threshold markers. Unavailable readings use `--.-` or `--`, rather than displaying stale values as current.
+
+## Warning and fault management
+
+### Independent LED panel
+
+![LED mapping](assets/diagrams/alert-panel.svg)
+
+| LED | GPIO | Meaning |
+|---|---|---|
+| L1 | P0.16 | High temperature |
+| L2 | P0.17 | Low fuel |
+| L3 | P0.18 | Node 1 offline |
+| L4 | P0.19 | Node 2 offline |
+| L5 | P0.20 | Temperature sensor fault |
+| L6 | P0.21 | Fuel sensor fault |
+| L7 | P0.22 | Communication fault |
+| L8 | P0.23 | Dashboard alive (1 s blink cycle) |
+
+Outputs are active low. The buzzer concept was replaced with independent visual indicators so multiple legitimate warnings can remain visible simultaneously.
+
+```mermaid
+flowchart TD
+    A[Evaluate one sensor node] --> B{Offline?}
+    B -- Yes --> C[Offline indication; suppress sensor and physical warning]
+    B -- No --> D{Qualified sensor fault?}
+    D -- Yes --> E[Sensor fault; suppress physical warning]
+    D -- No --> F{Measurement and warning usable?}
+    F -- Yes --> G[Apply received warning state]
+    F -- No --> H[Suppress physical warning; supervise communication]
+```
+
+The same dependency logic is applied independently to each sensor node. Representative warning combinations below exclude the alive LED, which continues blinking.
+
+| Node 1 | Node 2 | Active warning LEDs |
+|---|---|---|
+| Normal | Normal | None |
+| High temperature | Low fuel | L1, L2 |
+| Sensor fault | Low fuel | L5, L2 |
+| High temperature | Sensor fault | L1, L6 |
+| Offline | Low fuel | L3, L2, L7 |
+| High temperature | Offline | L1, L4, L7 |
+| Both sensors faulty | Both sensors faulty | L5, L6 |
+| Offline | Offline | L3, L4, L7 |
+| Valid temperature, missing warning | Normal | L7 |
+
+The GLCD has one warning line: communication/offline faults take precedence, followed by sensor faults, then physical warnings. High temperature and low fuel alternate when both are active. The LED panel is not restricted to this display priority.
+
+### Communication supervision
+
+Node 3 validates identifiers, DLCs, payload ranges and status flags. It separately tracks the last heartbeat, last measurement, last warning and last rolling-counter change. A startup grace period avoids premature offline declarations. Missing heartbeat marks the node offline; stale measurement or stuck counter prevents the affected reading from being used. A missing warning stream with a usable measurement suppresses the physical warning and raises communication fault without hiding the valid numerical reading.
+
+Fresh usable information is required after recovery; previously cached warnings are invalidated when source availability is lost. The other sensor node remains independently supervised.
+
+<img src="assets/evidence/earlier-offline.jpg" width="480" alt="Physical dashboard showing Node 2 offline and unavailable fuel reading">
+
+*Offline indication captured during prototype development; this photograph predates the final reliability update.*
+
+## CAN diagnostics and automatic recovery
+
+![Recovery state diagram](assets/diagrams/recovery.svg)
+
+All three nodes expose hardware error counters, status snapshots and software event counters through debugger-visible variables. Timer-based TX waits are configured for 20 ms per wait, with a backup polling limit. The backup limit may expire sooner depending on execution speed.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Normal
+    Normal --> Holdoff: Bus-off observed
+    Holdoff --> Synchronize: 100 ms elapsed / release reset
+    Synchronize --> Synchronize: Bus-off or reset still active
+    Synchronize --> Normal: Bus-off clear and reset released
+```
+
+`CAN_Service()` runs in the foreground loop. It detects bus-off, waits without blocking the application, releases CAN reset mode and allows the hardware to complete bus-free synchronization. It does not force-clear error counters to bypass recovery. Transmission is prevented while the controller is unavailable. Persistent physical faults can keep synchronization incomplete indefinitely.
+
+| Debug variable | Meaning |
 |---|---|
-| ARM7-target production C compilation | Passed, 28 translation units |
-| Sensor conversion, faults and hysteresis | Passed, host tests |
-| 16 basic warning combinations | Passed, host tests |
-| Heartbeat and freshness supervision | Passed, host tests |
-| Recovery state machine, all three drivers | Passed, register mocks |
-| Keil builds and hardware acceptance | Developer-reported successful |
-| Final hardware photographs, captures and measured results | To be added |
+| `canGlobalStatus` | C1GSR snapshot |
+| `canTxErrorCount`, `canRxErrorCount` | Hardware error counter fields |
+| `canBusOff`, `canErrorState` | Bus-off and error-warning status |
+| `canRecoveryState` | Normal (0), holdoff (1), synchronization (2) |
+| `canBusOffCount` | Observed bus-off transitions |
+| `canRecoveryCount` | Completed controller recovery transitions |
+| `canTxTimeoutCount` | Observed transmit timeouts |
 
-[Executed software results](tests/results.txt) · [Hardware acceptance checklist](docs/validation.md)
+Controller recovery is not proof of successful frame delivery; fresh messages and heartbeat supervision provide application-level confirmation.
 
-The images above are illustrative, not captured measurements. Mock-register tests do not establish electrical CAN behavior or timing. The final evidence gallery will be added when the recorded results are available. Reserve `assets/evidence/` for actual prototype, normal operation, concurrent warnings, sensor fault, offline recovery and CAN captures. The dashboard state gallery above remains explicitly illustrative.
-
-## Repository layout
+## Repository structure
 
 ```text
 DashCore/
-├── .github/  # CI configuration
-│   └── workflows/
-│       └── firmware-tests.yml
-├── assets/  # Visual assets
-│   ├── diagrams/
-│   │   ├── architecture.svg
-│   │   ├── banner.svg
-│   │   ├── can-wiring.svg
-│   │   ├── dashboard-states.svg
-│   │   ├── firmware.svg
-│   │   ├── gpio-reference.svg
-│   │   ├── graphics-pipeline.svg
-│   │   ├── node1-flow.svg
-│   │   ├── node1-wiring.svg
-│   │   ├── node2-flow.svg
-│   │   ├── node2-wiring.svg
-│   │   ├── node3-flow.svg
-│   │   ├── node3-wiring.svg
-│   │   ├── recovery.svg
-│   │   └── warning-dependencies.svg
-│   ├── evidence/
-│   │   └── README.md
-│   └── previews/
-│       └── prototype-concept.jpg
-├── diagnostics/  # Archived standalone diagnostics
-│   ├── NODE1/  # Temperature ECU
-│   │   └── main1.c
-│   ├── NODE2/  # Fuel ECU
-│   │   └── main1.c
-│   ├── NODE3/  # Dashboard ECU
-│   │   └── main1.c
-│   └── README.md
-├── docs/  # Engineering references
-│   ├── can_protocol.md
-│   ├── engineering-reference.md
-│   ├── fault_management.md
-│   ├── hardware.md
-│   └── validation.md
-├── firmware/  # Production Keil projects
-│   ├── NODE1/  # Temperature ECU
-│   │   ├── adc.c
-│   │   ├── adc.h
-│   │   ├── adc_defines.h
-│   │   ├── can.c
-│   │   ├── can.h
-│   │   ├── CAN_debug.ini
-│   │   ├── can_defines.h
-│   │   ├── clock.h
-│   │   ├── defines.h
-│   │   ├── delay.c
-│   │   ├── delay.h
-│   │   ├── lm35.c
-│   │   ├── lm35.h
-│   │   ├── lm35_defines.h
-│   │   ├── main.c
-│   │   ├── main.h
-│   │   ├── node1.c
-│   │   ├── node1.h
-│   │   ├── node1_defines.h
-│   │   ├── Node1_temp.uvproj
-│   │   ├── PinFunSet.c
-│   │   ├── PinFunSet.h
-│   │   ├── Startup.s
-│   │   ├── timer.c
-│   │   ├── timer.h
-│   │   ├── timer_defines.h
-│   │   └── types.h
-│   ├── NODE2/  # Fuel ECU
-│   │   ├── adc.c
-│   │   ├── adc.h
-│   │   ├── adc_defines.h
-│   │   ├── can.c
-│   │   ├── can.h
-│   │   ├── CAN_debug.ini
-│   │   ├── can_defines.h
-│   │   ├── clock.h
-│   │   ├── defines.h
-│   │   ├── delay.c
-│   │   ├── delay.h
-│   │   ├── fuel.c
-│   │   ├── fuel.h
-│   │   ├── fuel_defines.h
-│   │   ├── main.c
-│   │   ├── main.h
-│   │   ├── node2.c
-│   │   ├── node2.h
-│   │   ├── node2_defines.h
-│   │   ├── Node2_Fuel.uvproj
-│   │   ├── PinFunSet.c
-│   │   ├── PinFunSet.h
-│   │   ├── Startup.s
-│   │   ├── timer.c
-│   │   ├── timer.h
-│   │   ├── timer_defines.h
-│   │   └── types.h
-│   └── NODE3/  # Dashboard ECU
-│       ├── alert.c
-│       ├── alert.h
-│       ├── alert_defines.h
-│       ├── can.c
-│       ├── can.h
-│       ├── can_defines.h
-│       ├── clock.h
-│       ├── dashboard.c
-│       ├── dashboard.h
-│       ├── dashboard_defines.h
-│       ├── defines.h
-│       ├── delay.c
-│       ├── delay.h
-│       ├── font.c
-│       ├── font.h
-│       ├── glcd.c
-│       ├── glcd.h
-│       ├── glcd_defines.h
-│       ├── glcd_graphics.c
-│       ├── glcd_graphics.h
-│       ├── glcd_graphics_defines.h
-│       ├── glcd_icons.c
-│       ├── glcd_icons.h
-│       ├── main.c
-│       ├── main.h
-│       ├── node3.c
-│       ├── node3.h
-│       ├── Node3_Dashboard.uvproj
-│       ├── node3_defines.h
-│       ├── Node3_Integration_Test_Updated.ini
-│       ├── PinFunSet.c
-│       ├── PinFunSet.h
-│       ├── Startup.s
-│       ├── timer.c
-│       ├── timer.h
-│       ├── timer_defines.h
-│       └── types.h
-├── tests/  # Software verification
-│   ├── LPC21xx.h
-│   ├── results.txt
-│   ├── run_tests.sh
-│   ├── test3.c
-│   ├── test_freshness.c
-│   ├── test_recovery.c
-│   └── testsensor.c
-├── .gitignore
+├── README.md
 ├── CHANGELOG.md
-└── README.md
+├── firmware/
+│   ├── NODE1/                 # Temperature firmware
+│   ├── NODE2/                 # Fuel firmware
+│   └── NODE3/                 # Dashboard firmware
+├── diagnostics/               # Standalone development experiments
+├── tests/                     # Host tests and ARM compilation checks
+├── docs/                      # Supporting technical documentation
+├── assets/evidence/             # Prototype photographs
+└── .github/workflows/         # Automated software checks
 ```
 
 ## Build and run
 
-1. Open the three Keil projects: [Node 1](firmware/NODE1/Node1_temp.uvproj), [Node 2](firmware/NODE2/Node2_Fuel.uvproj), [Node 3](firmware/NODE3/Node3_Dashboard.uvproj).
-2. Install the appropriate legacy LPC2129 device support and ARM compiler; rebuild the production targets and generate HEX files.
-3. Program each board using Flash Magic and its ISP interface (12 MHz oscillator). Verify the actual COM port and board ISP settings.
-4. Connect sensors, GLCD, LEDs and the terminated CAN network using the [hardware guide](docs/hardware.md).
-5. Run the automated software tests on Linux or WSL with GCC and Clang:
+**Release synchronization:** the included firmware is the previous archived candidate. Before tagging v1.0.0, replace it with the exact final hardware-tested projects and rerun the tests. Do not treat the archived fuel constants as final calibration.
+
+### Prerequisites
+
+Keil µVision4 with ARM compiler and LPC2129 device support, three compatible boards, suitable power supplies and transceivers, GLCD, sensors, LEDs and ISP programming interface.
+
+1. Open the production projects separately:
+   - [`Node1_temp.uvproj`](firmware/NODE1/Node1_temp.uvproj)
+   - [`Node2_Fuel.uvproj`](firmware/NODE2/Node2_Fuel.uvproj)
+   - [`Node3_Dashboard.uvproj`](firmware/NODE3/Node3_Dashboard.uvproj)
+2. Select the LPC2129 production target and verify the 12 MHz oscillator configuration. Rebuild each project and enable HEX output if needed.
+3. Program each corresponding board using Flash Magic or the supported ISP interface. Select the actual serial port and LPC2129 device, and follow the board's ISP/reset procedure.
+4. With power removed, connect the sensors, GLCD, LED bank and correctly terminated CAN network. Verify supply voltages and pin mapping before powering up.
+5. Start all three nodes. After fresh valid frames arrive, the dashboard should show live readings, CAN OK and both node statuses OK. Under normal conditions only the alive LED blinks.
+
+Use the vendor device header for production builds. `tests/LPC21xx.h` is a mock header and must never replace the production header. Standalone diagnostic experiments are archived separately and may require missing GLCD dependencies.
+
+## Verification and validation
+
+The project was developed through individual node simulation, CAN frame inspection, integrated dashboard tests and physical three-board operation. Final firmware builds and expected hardware results are reported successful by the project developer. Detailed measured accuracy, electrical traces and endurance logs are not included here; no numerical performance claim is inferred from that confirmation.
+
+### Automated software verification
+
+The archived release candidate was previously checked using Clang targeting ARM7TDMI and GCC host test harnesses. All 28 production C translation units compiled with warnings treated as errors. The following software checks passed:
+
+| Test group | Result |
+|---|---|
+| Temperature and fuel conversion, faults, hysteresis, encoding | PASS |
+| All 16 basic cross-node warning combinations | PASS |
+| Startup, offline recovery, stale measurement and stuck counter | PASS |
+| Heartbeat encoding and startup frame ordering | PASS |
+| Warning timeout boundaries, independence and recovery | PASS |
+| Both warning streams missing and sensor fault recovery | PASS |
+| CAN diagnostics, holdoff, synchronization, TX timeout and repeated bus-off (three drivers) | PASS — separate register-mock runs |
+
+Run the included regression suite on Linux with Clang and GCC:
 
 ```bash
 bash tests/run_tests.sh firmware
 ```
 
-## Engineering decisions
+Run the recovery harness separately for all three drivers:
 
-| Challenge | Solution |
+```bash
+for node in NODE1 NODE2 NODE3; do
+  gcc -I"firmware/$node" -Itests tests/test_recovery.c \
+    "firmware/$node/can.c" -o "/tmp/dashcore-recovery-$node"
+  "/tmp/dashcore-recovery-$node"
+done
+```
+
+The included GitHub Actions workflow runs the main regression script on pushes and pull requests. The separate recovery harness is not currently invoked by that workflow. Mock-register tests do not establish electrical CAN behaviour, actual timing or hardware qualification.
+
+### Hardware acceptance — 9 December 2026
+
+The developer confirms completion of the previously requested hardware acceptance checks, including final calibration, warning LEDs, hysteresis and recovery. The photographs establish selected displayed states; raw timing, electrical measurements, CAN traces and endurance duration were not supplied. The archived firmware is the prior release candidate, not a byte-for-byte copy of the final flashed builds.
+
+| Test | Result / evidence |
 |---|---|
-| GLCD GPIO fault | Remapped D3 to P0.8 |
-| Redundant display writes | Dirty-page column ranges |
-| Misleading stale readings | Independent freshness supervision |
-| Contradictory alerts | Per-node warning dependencies |
-| CAN controller bus-off | Controlled recovery service |
+| Three-node operation | Pass — developer confirmation and prototype photo |
+| Live temperature and fuel | Pass — actual GLCD photos |
+| Sensor fault and restoration | Pass — actual GLCD photos and developer confirmation |
+| Fuel sweep and calibration | Pass — developer confirmation; exact endpoints not recorded here |
+| Eight LEDs, warning dependencies and hysteresis | Pass — developer confirmation; no dedicated final trace |
+| Node timeout and recovery | Pass — developer confirmation; earlier offline photo |
+| CAN bus-off recovery | Pass — developer confirmation; no electrical trace supplied |
+| Endurance | Developer confirms completion; duration not recorded |
 
-## Roadmap
+## Actual hardware results gallery
 
-Speed/RPM acquisition · diagnostic event logging · nonvolatile calibration · stronger cross-frame consistency · automotive-grade interfaces.
+All photographs in this section are supplied by the project developer. Images are rotated and resized for readability, not regenerated. Values are displayed readings, not independently calibrated reference measurements.
 
-## Documentation and scope
+<table><tr><td width="50%"><img src="assets/evidence/dashboard-normal.jpg" width="100%" alt="Normal dashboard"></td><td width="50%"><img src="assets/evidence/dashboard-23.jpg" width="100%" alt="Normal dashboard with changed fuel"></td></tr><tr><td>29.9 °C / 25% — NORMAL</td><td>29.7 °C / 23% — NORMAL</td></tr><tr><td><img src="assets/evidence/sensor-fault.jpg" width="100%" alt="Temperature sensor fault"></td><td><img src="assets/evidence/warm-sensor.jpg" width="100%" alt="Valid temperature restored"></td></tr><tr><td>Temperature unavailable / fuel 33% — SENSOR FAULT</td><td>34.2 °C / 33% — NORMAL</td></tr><tr><td><img src="assets/evidence/recovery-normal.jpg" width="100%" alt="Normal operation"></td><td><img src="assets/evidence/earlier-offline.jpg" width="100%" alt="Earlier offline test"></td></tr><tr><td>30.4 °C / 33% — NORMAL</td><td>Earlier development test — Node 2 offline</td></tr></table>
 
-[Engineering reference](docs/engineering-reference.md) · [Hardware](docs/hardware.md) · [CAN protocol](docs/can_protocol.md) · [Fault management](docs/fault_management.md) · [Validation](docs/validation.md)
+### Physical ECU boards
 
-Educational bench prototype, not automotive-qualified or safety-critical. No live fuel. Third-party startup and institution-provided code remain subject to their original terms; redistribution permission must be confirmed before public publication.
+<table><tr><td width="33%"><img src="assets/evidence/node1.jpg" width="100%" alt="Temperature ECU"></td><td width="33%"><img src="assets/evidence/node2.jpg" width="100%" alt="Fuel ECU"></td><td width="33%"><img src="assets/evidence/node3.jpg" width="100%" alt="Dashboard ECU"></td></tr><tr><td>Node 1 — temperature</td><td>Node 2 — fuel</td><td>Node 3 — dashboard</td></tr></table>
+
+[Photo provenance and evidence notes](assets/evidence/README.md) · [Validation record](docs/validation.md)
+
+## Engineering challenges and solutions
+
+| Challenge | Engineering response |
+|---|---|
+| Noisy sender readings | Averaging and fixed-point low-pass filtering |
+| Warning chatter | Separate activation and clearance thresholds |
+| Misleading stale values | Independent freshness tracking and unavailable placeholders |
+| Contradictory warnings | Per-node dependency logic with independent cross-node outputs |
+| GLCD pin and controller constraints | Non-contiguous GPIO packing, configurable chip select polarity, explicit controller boundary handling |
+| Excessive display writes | Framebuffer, dirty column ranges and cached dashboard regions |
+| Communication failures | Bounded TX waits, diagnostics and non-blocking recovery service |
+| Regression risk | Repeatable host tests and ARM-target compilation checks |
+
+## Design boundaries and future work
+
+DashCore is an educational prototype. It does not implement automotive functional-safety qualification, EMC qualification, authenticated messaging, production diagnostics or vehicle-grade power protection. Warning and measurement frames do not share a sample sequence number, so exact cross-frame atomicity is not guaranteed. Sensor calibration depends on the actual hardware. Future extensions include speed/RPM nodes, nonlinear fuel-volume calibration, diagnostic event logging, configurable thresholds in nonvolatile memory, stronger message consistency and automotive-grade interfaces.
+
+## Supporting documentation
+
+- [CAN protocol](docs/can_protocol.md)
+- [Hardware configuration](docs/hardware.md)
+- [Fault management](docs/fault_management.md)
+- [Validation checklist](docs/validation.md) — original acceptance procedure; developer-confirmed acceptance and evidence limitations.
+- [Diagnostic experiments](diagnostics/README.md)
+- [Change history](CHANGELOG.md)
+
+## Acknowledgments and licensing
+
+Developed as a practical embedded systems engineering project using LPC2129 development boards, Keil tools and laboratory resources. Consult the NXP LPC21xx user manual, LM35 datasheet and the actual GLCD module datasheet for electrical and register-level requirements.
+
+No open-source license has been selected. Vendor startup code and institution-provided material may carry separate rights. Verify redistribution permission before making the repository public; do not assume that a project-level license overrides third-party terms.
+
+---
 
 <div align="center">
 
-**DASHCORE** · Sense. Communicate. Visualize.
+**DashCore — From sensor acquisition to fault-aware distributed instrumentation.**
 
 </div>
