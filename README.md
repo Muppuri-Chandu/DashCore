@@ -61,16 +61,15 @@ The engineering objective is not simply to display sensor values: it is to ensur
 
 ## System architecture
 
-```mermaid
-flowchart LR
-    T[LM35 temperature sensor] --> A[Node 1: Temperature]
-    F[Resistive float sender] --> B[Node 2: Fuel]
-    A <--> BUS[Shared CAN1 bus / 125 kbps]
-    B <--> BUS
-    BUS <--> C[Node 3: Dashboard]
-    C --> G[128 x 64 GLCD]
-    C --> L[Eight warning and status LEDs]
-```
+## System architecture
+
+<p align="center">
+  <img src="assets/diagrams/system-architecture.png" alt="DashCore Three-Node CAN-Based System Architecture" width="100%">
+</p>
+
+<p align="center">
+  <em>Distributed three-node LPC2129 architecture interconnected through a 125 kbps CAN network.</em>
+</p>
 
 | Node | Responsibility | Transmitted information |
 |---|---|---|
