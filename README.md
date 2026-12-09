@@ -21,7 +21,17 @@ A three-node embedded instrument cluster that acquires temperature and fuel leve
 
 [Architecture](#system-architecture) · [CAN protocol](#can-communication-protocol) · [Hardware](#hardware-implementation) · [Build](#build-and-run) · [Validation](#verification-and-validation)
 
-<img src="assets/evidence/dashboard-normal.jpg" width="720" alt="DashCore physical GLCD displaying normal temperature and fuel readings">
+
+<p align="center">
+  <img src="assets/evidence/dashboard-hero.png"
+       alt="DashCore Digital Instrument Cluster"
+       width="750">
+</p>
+
+<p align="center">
+  <i>DashCore — Representative visualization of the hardware-validated dashboard.</i>
+</p>
+
 
 *Physical dashboard during integrated prototype testing.*
 
