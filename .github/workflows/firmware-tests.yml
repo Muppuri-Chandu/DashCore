@@ -6,4 +6,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y clang gcc
-      - run: bash tests/run_tests.sh firmware
+      - run: bash tests/run_tests.sh DashCore_Firmware

@@ -24,4 +24,4 @@ Create a separate Keil test target; exclude production main.c when using a diagn
 
 ## Automated regression
 
-From repository root on Linux with GCC and Clang, run `bash tests/run_tests.sh firmware`. The [validation record](../docs/validation.md) describes the separate recovery harness and evidence limitations. Mock tests are not physical CAN measurements.
+From repository root on Linux with GCC and Clang, run `bash tests/run_tests.sh DashCore_Firmware`. The [validation record](../docs/validation.md) describes the separate recovery harness and evidence limitations. Mock tests are not physical CAN measurements.
